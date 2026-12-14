@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">TaskBar</string>
+    <string name="notification_channel_name">Напоминания о задачах</string>
+    <string name="notification_channel_description">Уведомления о запланированных и повторяющихся задачах</string>
+    <string name="notification_action_done">Выполнено</string>
+    <string name="notification_action_snooze">Отложить 10 мин</string>
+    <string name="notification_repeat_hint">Повтор каждые %1$d мин</string>
+</resources>
