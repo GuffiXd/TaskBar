@@ -1,8 +1,17 @@
 <resources>
     <string name="app_name">TaskBar</string>
+    <string name="notification_channel_quiet_name">Тихие напоминания</string>
+    <string name="notification_channel_quiet_description">Уведомления о задачах без звука и всплывающих окон</string>
     <string name="notification_channel_name">Напоминания о задачах</string>
-    <string name="notification_channel_description">Уведомления о запланированных и повторяющихся задачах</string>
+    <string name="notification_channel_description">Стандартные уведомления о запланированных и повторяющихся задачах</string>
+    <string name="notification_channel_urgent_name">Важные напоминания (будильник)</string>
+    <string name="notification_channel_urgent_description">Усиленный сигнал и вибрация для критически важных задач</string>
+    <string name="notification_channel_pinned_name">Закреплённый таск-бар</string>
+    <string name="notification_channel_pinned_description">Постоянная панель активных задач в шторке уведомлений</string>
     <string name="notification_action_done">Выполнено</string>
-    <string name="notification_action_snooze">Отложить 10 мин</string>
+    <string name="notification_action_snooze_format">Отложить %1$d мин</string>
+    <string name="notification_action_snooze_hour">На 1 ч</string>
     <string name="notification_repeat_hint">Повтор каждые %1$d мин</string>
+    <string name="quick_tile_label">Новая задача</string>
+    <string name="widget_description">Список активных задач TaskBar с быстрой отметкой</string>
 </resources>

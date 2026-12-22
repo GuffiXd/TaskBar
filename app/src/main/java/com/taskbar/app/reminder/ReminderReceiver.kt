@@ -23,7 +23,13 @@ class ReminderReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     ACTION_FIRE_REMINDER -> app.taskRepository.handleReminderFired(taskId)
                     ACTION_COMPLETE_TASK -> app.taskRepository.setTaskCompleted(taskId, completed = true)
-                    ACTION_SNOOZE_TASK -> app.taskRepository.snoozeTask(taskId)
+                    ACTION_SNOOZE_TASK -> {
+                        val snoozeMinutes = intent.getIntExtra(
+                            EXTRA_SNOOZE_MINUTES,
+                            app.appPreferences.current.defaultSnoozeMinutes,
+                        )
+                        app.taskRepository.snoozeTask(taskId, snoozeMinutes = snoozeMinutes)
+                    }
                 }
             } finally {
                 pendingResult.finish()
@@ -36,5 +42,6 @@ class ReminderReceiver : BroadcastReceiver() {
         const val ACTION_COMPLETE_TASK = "com.taskbar.app.action.COMPLETE_TASK"
         const val ACTION_SNOOZE_TASK = "com.taskbar.app.action.SNOOZE_TASK"
         const val EXTRA_TASK_ID = "extra_task_id"
+        const val EXTRA_SNOOZE_MINUTES = "extra_snooze_minutes"
     }
 }

@@ -1,49 +1,168 @@
 package com.taskbar.app.reminder
 
+import com.taskbar.app.data.WeekdayMask
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+
+data class QuietHoursConfig(
+    val enabled: Boolean = false,
+    val startMinutesOfDay: Int = 23 * 60,
+    val endMinutesOfDay: Int = 8 * 60,
+)
+
 /**
- * Pure calculation helper for initial, repeating, snooze, and post-reboot reminder timestamps.
+ * Pure calculation helper for initial, repeating, weekday-recurring, quiet-hours,
+ * snooze, and post-reboot reminder timestamps.
  */
 object ReminderCalculator {
 
     const val MILLIS_PER_MINUTE = 60_000L
     const val DEFAULT_SNOOZE_MINUTES = 10
+    const val SECONDARY_SNOOZE_MINUTES = 60
 
-    /**
-     * Computes the initial next reminder timestamp when a task is created or edited.
-     *
-     * - If [scheduledAtMillis] is provided, it is used as the first trigger (clamped to >= [nowMillis] if
-     *   in the past? No: if user picks a future exact time, we use it; if only [repeatIntervalMinutes]
-     *   is given without an explicit [scheduledAtMillis], the first reminder fires in
-     *   [repeatIntervalMinutes] minutes).
-     */
     fun computeInitialReminderAt(
         scheduledAtMillis: Long?,
         repeatIntervalMinutes: Int?,
+        repeatDaysMask: Int = 0,
         nowMillis: Long,
+        quietHours: QuietHoursConfig = QuietHoursConfig(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
     ): Long? {
         val validInterval = repeatIntervalMinutes?.takeIf { it > 0 }
+        val cleanMask = repeatDaysMask and WeekdayMask.EVERY_DAY_MASK
+
+        if (cleanMask != 0) {
+            val anchorMillis = scheduledAtMillis ?: nowMillis
+            return computeNextWeekdayOccurrence(
+                anchorTimeMillis = anchorMillis,
+                repeatDaysMask = cleanMask,
+                afterMillis = nowMillis,
+                zoneId = zoneId,
+            )
+        }
+
         return when {
             scheduledAtMillis != null -> scheduledAtMillis
-            validInterval != null -> nowMillis + validInterval * MILLIS_PER_MINUTE
+            validInterval != null -> adjustForQuietHours(
+                triggerAtMillis = nowMillis + validInterval * MILLIS_PER_MINUTE,
+                quietHours = quietHours,
+                zoneId = zoneId,
+            )
             else -> null
         }
     }
 
-    /**
-     * Computes the next reminder timestamp right after a reminder fires.
-     * Returns null for one-shot reminders so the task shows as already fired.
-     */
     fun computeNextAfterFire(
         repeatIntervalMinutes: Int?,
+        repeatDaysMask: Int = 0,
+        scheduledAtMillis: Long? = null,
         nowMillis: Long,
+        quietHours: QuietHoursConfig = QuietHoursConfig(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
     ): Long? {
-        val validInterval = repeatIntervalMinutes?.takeIf { it > 0 } ?: return null
-        return nowMillis + validInterval * MILLIS_PER_MINUTE
+        val validInterval = repeatIntervalMinutes?.takeIf { it > 0 }
+        if (validInterval != null) {
+            return adjustForQuietHours(
+                triggerAtMillis = nowMillis + validInterval * MILLIS_PER_MINUTE,
+                quietHours = quietHours,
+                zoneId = zoneId,
+            )
+        }
+
+        val cleanMask = repeatDaysMask and WeekdayMask.EVERY_DAY_MASK
+        if (cleanMask != 0) {
+            val anchor = scheduledAtMillis ?: nowMillis
+            return computeNextWeekdayOccurrence(
+                anchorTimeMillis = anchor,
+                repeatDaysMask = cleanMask,
+                afterMillis = nowMillis,
+                zoneId = zoneId,
+            )
+        }
+
+        return null
     }
 
-    /**
-     * Computes the snooze trigger timestamp from [nowMillis].
-     */
+    fun computeNextWeekdayOccurrence(
+        anchorTimeMillis: Long,
+        repeatDaysMask: Int,
+        afterMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Long? {
+        val cleanMask = repeatDaysMask and WeekdayMask.EVERY_DAY_MASK
+        if (cleanMask == 0) return null
+
+        val targetTime: LocalTime = Instant.ofEpochMilli(anchorTimeMillis)
+            .atZone(zoneId)
+            .toLocalTime()
+            .withSecond(0)
+            .withNano(0)
+        val baseDate = Instant.ofEpochMilli(afterMillis).atZone(zoneId).toLocalDate()
+
+        for (offset in 0L..7L) {
+            val date = baseDate.plusDays(offset)
+            if (WeekdayMask.contains(cleanMask, date.dayOfWeek)) {
+                val candidate = LocalDateTime.of(date, targetTime)
+                    .atZone(zoneId)
+                    .toInstant()
+                    .toEpochMilli()
+                if (candidate > afterMillis) {
+                    return candidate
+                }
+            }
+        }
+        return null
+    }
+
+    fun isWithinQuietHours(
+        epochMillis: Long,
+        quietHours: QuietHoursConfig,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (!quietHours.enabled || quietHours.startMinutesOfDay == quietHours.endMinutesOfDay) {
+            return false
+        }
+        val zdt = Instant.ofEpochMilli(epochMillis).atZone(zoneId)
+        val minuteOfDay = zdt.hour * 60 + zdt.minute
+        val start = quietHours.startMinutesOfDay.coerceIn(0, 1439)
+        val end = quietHours.endMinutesOfDay.coerceIn(0, 1439)
+
+        return if (start < end) {
+            minuteOfDay in start until end
+        } else {
+            minuteOfDay >= start || minuteOfDay < end
+        }
+    }
+
+    fun adjustForQuietHours(
+        triggerAtMillis: Long,
+        quietHours: QuietHoursConfig,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        if (!isWithinQuietHours(triggerAtMillis, quietHours, zoneId)) {
+            return triggerAtMillis
+        }
+
+        val zdt = Instant.ofEpochMilli(triggerAtMillis).atZone(zoneId)
+        val minuteOfDay = zdt.hour * 60 + zdt.minute
+        val start = quietHours.startMinutesOfDay.coerceIn(0, 1439)
+        val end = quietHours.endMinutesOfDay.coerceIn(0, 1439)
+        val endTime = LocalTime.of(end / 60, end % 60)
+
+        val targetDate = if (start < end) {
+            zdt.toLocalDate()
+        } else {
+            if (minuteOfDay >= start) zdt.toLocalDate().plusDays(1) else zdt.toLocalDate()
+        }
+
+        return LocalDateTime.of(targetDate, endTime)
+            .atZone(zoneId)
+            .toInstant()
+            .toEpochMilli()
+    }
+
     fun computeSnoozeAt(
         snoozeMinutes: Int = DEFAULT_SNOOZE_MINUTES,
         nowMillis: Long,
@@ -52,11 +171,6 @@ object ReminderCalculator {
         return nowMillis + safeMinutes * MILLIS_PER_MINUTE
     }
 
-    /**
-     * Reconciles a stored [nextReminderAtMillis] after a device reboot or app update.
-     * If the trigger was missed while offline, schedules it shortly ([nowMillis] + 5s)
-     * so the user still receives the overdue reminder instead of losing it silently.
-     */
     fun reconcileAfterBoot(
         storedNextReminderAtMillis: Long?,
         nowMillis: Long,
